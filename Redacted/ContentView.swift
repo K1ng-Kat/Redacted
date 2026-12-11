@@ -15,6 +15,9 @@ struct ContentView: View {
     @State private var backCompleting = false
     @AppStorage("redacted.tutorial.home") private var homeCoached = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("redacted.fx.motion") private var motionEnabled = true
+    private var allowsMotion: Bool { motionEnabled && !reduceMotion }
     @AppStorage("redacted.music.enabled") private var musicEnabled = true
     @AppStorage("redacted.music.menu.volume") private var menuVolume = 0.55
     @AppStorage("redacted.music.level.volume") private var levelVolume = 0.12
@@ -46,7 +49,7 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .animation(.easeInOut(duration: 0.38), value: seasons.displayed.id)
+        .animation(allowsMotion ? .easeInOut(duration: 0.25) : nil, value: seasons.displayed.id)
         .overlay {
             if setupComplete && route == .home &&
                !homeCoached && store.levelsCompleted == 0 {
@@ -153,9 +156,9 @@ struct ContentView: View {
                         .gesture(
                             DragGesture(minimumDistance: 9)
                                 .onChanged { value in
-                                    guard value.translation.width > 0,
+                                    guard backDrag > 0 || (value.translation.width > 0 &&
                                           abs(value.translation.height) <
-                                            max(45, abs(value.translation.width) * 0.7)
+                                            max(45, abs(value.translation.width) * 0.7))
                                     else { return }
                                     backDrag = min(proxy.size.width,
                                                    max(0, value.translation.width))
@@ -167,8 +170,8 @@ struct ContentView: View {
                                        projected > completionThreshold * 1.7 {
                                         completeEdgeBack(width: proxy.size.width)
                                     } else {
-                                        withAnimation(.interactiveSpring(
-                                            response: 0.24, dampingFraction: 0.88)) {
+                                        withAnimation(allowsMotion ? .interactiveSpring(
+                                            response: 0.24, dampingFraction: 1) : nil) {
                                             backDrag = 0
                                         }
                                     }
@@ -187,15 +190,17 @@ struct ContentView: View {
         guard !backCompleting else { return }
         backCompleting = true
         let oldRoute = route
-        withAnimation(.easeOut(duration: 0.17)) {
-            backDrag = width
+        guard allowsMotion else {
+            if route == oldRoute { popScreen(animated: false) }
+            backDrag = 0
+            backCompleting = false
+            return
         }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(175))
-            if route == oldRoute {
-                // The actual previous screen was already visible while dragging.
-                popScreen(animated: false)
-            }
+        withAnimation(.spring(response: 0.23, dampingFraction: 1), completionCriteria: .logicallyComplete) {
+            backDrag = width
+        } completion: {
+            // Commit only after the real animation, never after an arbitrary timer.
+            if route == oldRoute { popScreen(animated: false) }
             backDrag = 0
             backCompleting = false
         }
@@ -228,7 +233,7 @@ struct ContentView: View {
                         guard let index = all.firstIndex(of: route) else { return }
                         let next = index + (gesture.translation.width < 0 ? 1 : -1)
                         if all.indices.contains(next) {
-                            withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
+                            withAnimation(allowsMotion ? .spring(response: 0.28, dampingFraction: 0.95) : nil) {
                                 selectTab(all[next])
                             }
                         }
@@ -265,7 +270,7 @@ struct ContentView: View {
         let onlineCount = social.onlineFriends.count
         return Button {
             GameEffects.shared.tap()
-            withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
+            withAnimation(allowsMotion ? .spring(response: 0.28, dampingFraction: 0.95) : nil) {
                 selectTab(target)
             }
         } label: {
@@ -396,7 +401,7 @@ struct ContentView: View {
             )
         }
         if animated {
-            withAnimation(.easeOut(duration: 0.14)) { route = next }
+            withAnimation(allowsMotion ? .easeOut(duration: 0.14) : nil) { route = next }
         } else {
             var transaction = Transaction()
             transaction.disablesAnimations = true

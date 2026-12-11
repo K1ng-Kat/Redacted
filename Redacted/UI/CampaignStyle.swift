@@ -189,7 +189,7 @@ struct PressGameStyle: ButtonStyle {
             .scaleEffect(animate && configuration.isPressed ? 0.962 : 1)
             .offset(y: animate && configuration.isPressed ? 2 : 0)
             .brightness(configuration.isPressed ? -0.065 : 0)
-            .animation(animate ? .spring(response: 0.13, dampingFraction: 0.73) : nil,
+            .animation(animate ? (configuration.isPressed ? .easeOut(duration: 0.07) : .spring(response: 0.23, dampingFraction: 0.90)) : nil,
                        value: configuration.isPressed)
     }
 }
